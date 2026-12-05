@@ -26,8 +26,6 @@ struct Levels {
     history: VecDeque<f64>,
     current_db: f64,
     smooth_db: f64,
-    #[allow(dead_code)]
-    peak_db: f64,
 }
 
 impl Default for Levels {
@@ -36,7 +34,6 @@ impl Default for Levels {
             history: VecDeque::new(),
             current_db: MIN_DB,
             smooth_db: MIN_DB,
-            peak_db: MIN_DB,
         }
     }
 }
@@ -51,11 +48,6 @@ impl Levels {
             0.12
         };
         self.smooth_db += (self.current_db - self.smooth_db) * factor;
-        if self.current_db > self.peak_db {
-            self.peak_db = self.current_db;
-        } else {
-            self.peak_db = (self.peak_db - 0.35).max(MIN_DB);
-        }
         if self.history.len() >= HISTORY_CAPACITY {
             self.history.pop_front();
         }
@@ -80,7 +72,6 @@ impl SharedLevels {
             levels.history.clear();
             levels.current_db = MIN_DB;
             levels.smooth_db = MIN_DB;
-            levels.peak_db = MIN_DB;
         }
     }
 
