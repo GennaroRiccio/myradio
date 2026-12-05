@@ -123,6 +123,24 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_returns_smoothed_level_and_converges() {
+        let levels = SharedLevels::new();
+
+        levels.push_db(-30.0);
+        let (first, _) = levels.snapshot();
+        let raw = db_to_pcent(-30.0);
+        assert!(first > db_to_pcent(-60.0));
+        assert!(first < raw);
+
+        for _ in 0..50 {
+            levels.push_db(-30.0);
+        }
+        let (converged, _) = levels.snapshot();
+        assert!(converged > first);
+        assert!((converged - raw).abs() < 0.0001);
+    }
+
+    #[test]
     fn history_is_capped() {
         let levels = SharedLevels::new();
         for db in (0..500).map(|i| -60.0 + i as f64 / 5.0) {
