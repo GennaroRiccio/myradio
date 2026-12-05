@@ -882,11 +882,11 @@ fn render_history(
     // It is intentionally independent of the sampled bars and uses elapsed
     // playback time so it pauses/restarts with playback state.
     let travel_width = width.max(1);
-let highlight = if matches!(playback, PlaybackState::Playing) {
-    (phase as usize * 2) % (travel_width * 2)
-} else {
-    0
-};
+    let highlight = if matches!(playback, PlaybackState::Playing) {
+        (phase as usize * 2) % (travel_width * 2)
+    } else {
+        0
+    };
     let highlight_col = if highlight < travel_width {
         highlight
     } else {
