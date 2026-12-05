@@ -26,6 +26,7 @@ struct Levels {
     history: VecDeque<f64>,
     current_db: f64,
     smooth_db: f64,
+    #[allow(dead_code)]
     peak_db: f64,
 }
 
