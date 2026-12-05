@@ -795,7 +795,13 @@ fn render_visualizer(frame: &mut Frame<'_>, area: Rect, app: &App) {
 
     let (current, history) = app.levels.snapshot();
     render_meter(frame, chunks[0], current);
-    render_history(frame, chunks[1], &history);
+    render_history(
+        frame,
+        chunks[1],
+        &history,
+        app.visualizer_started.elapsed(),
+        app.playback,
+    );
 }
 
 /// Color for a level percentage (0..100): a blue→cyan→green→yellow→red
@@ -836,7 +842,13 @@ fn render_meter(frame: &mut Frame<'_>, area: Rect, pcent: f64) {
     frame.render_widget(Paragraph::new(line).block(block), area);
 }
 
-fn render_history(frame: &mut Frame<'_>, area: Rect, history: &[u64]) {
+fn render_history(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    history: &[u64],
+    elapsed: Duration,
+    playback: PlaybackState,
+) {
     let block = Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
@@ -865,6 +877,23 @@ fn render_history(frame: &mut Frame<'_>, area: Rect, history: &[u64]) {
     let start = history.len().saturating_sub(bars);
 
     let pixel_h = height * 2;
+
+    // A slow, low-frequency ASCII highlight travels along the bottom row.
+    // It is intentionally independent of the sampled bars and uses elapsed
+    // playback time so it pauses/restarts with playback state.
+    let travel_width = width.max(1);
+    let phase = elapsed.as_millis() / 180;
+    let highlight = if matches!(playback, PlaybackState::Playing) {
+        (phase as usize * 2) % (travel_width * 2)
+    } else {
+        0
+    };
+    let highlight_col = if highlight < travel_width {
+        highlight
+    } else {
+        travel_width.saturating_sub((highlight - travel_width) + 1)
+    };
+
     let mut lines = Vec::with_capacity(height);
     for r in 0..height {
         let upper = pixel_h - 2 * r;
@@ -896,7 +925,34 @@ fn render_history(frame: &mut Frame<'_>, area: Rect, history: &[u64]) {
                 spans.push(Span::raw(" "));
             }
         }
-        lines.push(Line::from(spans));
+
+        if r + 1 == height {
+            let wave = ['~', '≈', '-', '≈', '~'];
+            let start_col = highlight_col.saturating_sub(wave.len() / 2);
+            let mut bottom = vec![' '; width];
+            for (offset, ch) in wave.iter().enumerate() {
+                let col = start_col + offset;
+                if col < width {
+                    bottom[col] = *ch;
+                }
+            }
+            let bottom_spans = bottom
+                .iter()
+                .map(|ch| {
+                    if *ch == ' ' {
+                        Span::raw(" ")
+                    } else {
+                        Span::styled(
+                            ch.to_string(),
+                            Style::new().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+                        )
+                    }
+                })
+                .collect::<Vec<_>>();
+            lines.push(Line::from(bottom_spans));
+        } else {
+            lines.push(Line::from(spans));
+        }
     }
     frame.render_widget(Paragraph::new(Text::from(lines)), inner);
 }
