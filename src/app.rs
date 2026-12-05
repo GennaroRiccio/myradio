@@ -159,6 +159,8 @@ pub struct App {
     pub visualizer: bool,
     /// Audio levels shared with the playback thread.
     pub levels: SharedLevels,
+    /// Elapsed-time source for playback-linked UI animations.
+    pub visualizer_started: Instant,
 
     /// Status message to display in the status bar.
     pub status: Option<String>,
@@ -217,6 +219,7 @@ impl App {
             volume: DEFAULT_VOLUME,
             visualizer: true,
             levels: SharedLevels::new(),
+            visualizer_started: Instant::now(),
             status: None,
             artworks: ArtworkStore::default(),
             splash: true,
@@ -696,6 +699,7 @@ impl App {
         self.playback = PlaybackState::Connecting;
         self.status = None;
         self.levels.reset();
+        self.visualizer_started = Instant::now();
         self.history_store.record(&station);
         self.engine.play(station, self.levels.clone());
     }
@@ -727,6 +731,7 @@ impl App {
         self.now_playing = None;
         self.playback = PlaybackState::Stopped;
         self.levels.reset();
+        self.visualizer_started = Instant::now();
     }
 
     /// Incrementa il volume.
@@ -763,6 +768,7 @@ impl App {
                     if state == PlaybackState::Stopped {
                         self.now_playing = None;
                         self.levels.reset();
+                        self.visualizer_started = Instant::now();
                     }
                 }
                 Msg::PlaybackError(message) => {

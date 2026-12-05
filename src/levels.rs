@@ -25,6 +25,8 @@ pub fn db_to_pcent(db: f64) -> f64 {
 struct Levels {
     history: VecDeque<f64>,
     current_db: f64,
+    smooth_db: f64,
+    peak_db: f64,
 }
 
 impl Default for Levels {
@@ -32,6 +34,8 @@ impl Default for Levels {
         Self {
             history: VecDeque::new(),
             current_db: MIN_DB,
+            smooth_db: MIN_DB,
+            peak_db: MIN_DB,
         }
     }
 }
@@ -40,6 +44,17 @@ impl Levels {
     /// Record a new RMS value (dB) and update history.
     fn push_db(&mut self, db: f64) {
         self.current_db = db.clamp(MIN_DB, 0.0);
+        let factor = if self.current_db > self.smooth_db {
+            0.52
+        } else {
+            0.12
+        };
+        self.smooth_db += (self.current_db - self.smooth_db) * factor;
+        if self.current_db > self.peak_db {
+            self.peak_db = self.current_db;
+        } else {
+            self.peak_db = (self.peak_db - 0.35).max(MIN_DB);
+        }
         if self.history.len() >= HISTORY_CAPACITY {
             self.history.pop_front();
         }
@@ -63,6 +78,8 @@ impl SharedLevels {
         if let Ok(mut levels) = self.0.lock() {
             levels.history.clear();
             levels.current_db = MIN_DB;
+            levels.smooth_db = MIN_DB;
+            levels.peak_db = MIN_DB;
         }
     }
 
@@ -79,7 +96,7 @@ impl SharedLevels {
         let Ok(levels) = self.0.lock() else {
             return (0.0, Vec::new());
         };
-        let current = db_to_pcent(levels.current_db);
+        let current = db_to_pcent(levels.smooth_db);
         let history = levels
             .history
             .iter()
