@@ -8,11 +8,11 @@ authors = ["Gennaro Riccio"]
 rust-version = "1.85"
 
 [dependencies]
-reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls-webpki-roots", "gzip"] }
+reqwest = { version = "0.13.5", default-features = true, features = ["blocking", "json", "query", "gzip"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "ico", "gif", "bmp"] }
 ratatui = "0.30.2"
 crossterm = "0.29"
-rodio = { version = "0.22.2", default-features = false, features = ["playback", "symphonia-all"] }
+rodio = { version = "0.23.0", default-features = false, features = ["playback", "symphonia-all"] }
 anyhow = "1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
