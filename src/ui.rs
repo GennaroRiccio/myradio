@@ -384,14 +384,21 @@ fn centered(text: &str, width: usize, style: Style) -> Line<'static> {
 }
 
 fn render_header(frame: &mut Frame<'_>, area: Rect, app: &App) {
-    let title = match &app.now_playing {
-        Some(station) => format!(
-            " 📻 myradio v{} By Gennaro Riccio  — now playing {} ",
-            app_version(),
-            station.name
-        ),
-        None => format!(" 📻 myradio v{} By Gennaro Riccio ", app_version()),
+    let now_playing_label = app.now_playing.as_ref().map_or_else(
+        || "myradio".to_string(),
+        |station| format!("now playing {}", station.name),
+    );
+    let live_indicator = if app.playback.is_active() {
+        " ▶️ Live".to_string()
+    } else {
+        String::new()
     };
+    let title = format!(
+        " 📻 myradio v{} By Gennaro Riccio  — {} {} ",
+        app_version(),
+        now_playing_label,
+        live_indicator
+    );
     let block = Block::default()
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
