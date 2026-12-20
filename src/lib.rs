@@ -14,6 +14,7 @@ pub mod history;
 pub mod levels;
 pub mod radio;
 pub mod ui;
+pub mod visualizer;
 pub mod world;
 
 pub use audio::{EngineHandle, PlaybackState};

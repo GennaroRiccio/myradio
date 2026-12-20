@@ -157,6 +157,8 @@ pub struct App {
 
     /// Show the audio visualizer.
     pub visualizer: bool,
+    /// Frequenza bands per visualizer griglia (0.0 = silenzio, 1.0 = max).
+    pub freq_bands: Vec<f32>,
     /// Audio levels shared with the playback thread.
     pub levels: SharedLevels,
     /// Elapsed-time source for playback-linked UI animations.
@@ -218,6 +220,7 @@ impl App {
             playback: PlaybackState::Stopped,
             volume: DEFAULT_VOLUME,
             visualizer: true,
+            freq_bands: Vec::new(),
             levels: SharedLevels::new(),
             visualizer_started: Instant::now(),
             status: None,
@@ -699,6 +702,7 @@ impl App {
         self.playback = PlaybackState::Connecting;
         self.status = None;
         self.levels.reset();
+        self.visualizer = true;
         self.visualizer_started = Instant::now();
         self.history_store.record(&station);
         self.engine.play(station, self.levels.clone());
@@ -769,6 +773,7 @@ impl App {
                         self.now_playing = None;
                         self.levels.reset();
                         self.visualizer_started = Instant::now();
+                        self.freq_bands = vec![0.0; 64]; // Reset bands
                     }
                 }
                 Msg::PlaybackError(message) => {
