@@ -220,7 +220,7 @@ impl App {
             playback: PlaybackState::Stopped,
             volume: DEFAULT_VOLUME,
             visualizer: true,
-            freq_bands: Vec::new(),
+            freq_bands: vec![0.0f32; 64],
             levels: SharedLevels::new(),
             visualizer_started: Instant::now(),
             status: None,

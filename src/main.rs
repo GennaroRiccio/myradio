@@ -100,6 +100,23 @@ fn run_app(mut terminal: DefaultTerminal) -> Result<()> {
             }
         }
         app.process_messages();
+
+        // Aggiorna freq_bands dai livelli audio quando la playback è attiva
+        if app.playback.is_active() {
+            let (level, _) = app.levels.snapshot();
+            // Converti da percentuale (0–100) a 0.0–1.0 e distribuisci su tutte le 64 bande.
+            // Aggiungi variazione per simulare fasce diverse (senza FFT reale).
+            let base = (level / 100.0).clamp(0.0, 1.0) as f32;
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .subsec_millis() as f32;
+            for (i, band) in app.freq_bands.iter_mut().enumerate() {
+                // Ogni banda oscilla leggermente intorno al valore base
+                let phase = (now_ms / 1000.0 + i as f32 * 0.3).sin() * 0.15;
+                *band = (base + phase).clamp(0.0, 1.0);
+            }
+        }
     }
 
     let _ = execute!(std::io::stdout(), DisableMouseCapture);
