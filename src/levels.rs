@@ -12,6 +12,7 @@ const MIN_DB: f64 = -60.0;
 
 /// Capacity of the levels history (in points).
 const HISTORY_CAPACITY: usize = 240;
+pub(crate) const WINDOW: usize = 4096;
 
 /// Convert a dBFS level to a 0..100 percentage.
 #[must_use]
@@ -23,6 +24,8 @@ pub fn db_to_pcent(db: f64) -> f64 {
 /// History and current level of decoded samples.
 #[derive(Debug)]
 struct Levels {
+    samples: Box<[f32; WINDOW]>,
+    rate: u32,
     history: VecDeque<f64>,
     current_db: f64,
     smooth_db: f64,
@@ -31,6 +34,8 @@ struct Levels {
 impl Default for Levels {
     fn default() -> Self {
         Self {
+            samples: Box::new([0.; WINDOW]),
+            rate: 0,
             history: VecDeque::new(),
             current_db: MIN_DB,
             smooth_db: MIN_DB,
@@ -70,6 +75,7 @@ impl SharedLevels {
     pub fn reset(&self) {
         if let Ok(mut levels) = self.0.lock() {
             levels.history.clear();
+            levels.rate = 0;
             levels.current_db = MIN_DB;
             levels.smooth_db = MIN_DB;
         }
@@ -80,6 +86,28 @@ impl SharedLevels {
         if let Ok(mut levels) = self.0.lock() {
             levels.push_db(db);
         }
+    }
+
+    // Publish a chronological copy of the mono ring. FFT processing runs on
+    // the UI side, outside the lock. Skip a frame if the reader is busy.
+    pub(crate) fn publish(&self, db: f64, ring: &[f32; WINDOW], pos: usize, rate: u32) {
+        if let Ok(mut levels) = self.0.try_lock() {
+            levels.push_db(db);
+            levels.rate = rate;
+            let (left, right) = levels.samples.split_at_mut(WINDOW - pos);
+            left.copy_from_slice(&ring[pos..]);
+            right.copy_from_slice(&ring[..pos]);
+        }
+    }
+
+    pub(crate) fn read_samples(&self, dest: &mut [f32; WINDOW]) -> u32 {
+        let Ok(levels) = self.0.lock() else { return 0 };
+        dest.copy_from_slice(&*levels.samples);
+        levels.rate
+    }
+
+    pub(crate) fn current(&self) -> f64 {
+        self.0.lock().map_or(0., |l| db_to_pcent(l.smooth_db))
     }
 
     /// Returns `(current level in percentage, history in percentage)`.

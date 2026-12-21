@@ -157,12 +157,10 @@ pub struct App {
 
     /// Show the audio visualizer.
     pub visualizer: bool,
-    /// Frequenza bands per visualizer griglia (0.0 = silenzio, 1.0 = max).
-    pub freq_bands: Vec<f32>,
+    pub(crate) spectrum: crate::spectrum::Spectrum,
+    pub(crate) mode: crate::visualizer::Mode,
     /// Audio levels shared with the playback thread.
     pub levels: SharedLevels,
-    /// Elapsed-time source for playback-linked UI animations.
-    pub visualizer_started: Instant,
 
     /// Status message to display in the status bar.
     pub status: Option<String>,
@@ -220,9 +218,9 @@ impl App {
             playback: PlaybackState::Stopped,
             volume: DEFAULT_VOLUME,
             visualizer: true,
-            freq_bands: vec![0.0f32; 64],
+            spectrum: crate::spectrum::Spectrum::new(),
+            mode: crate::visualizer::Mode::Neon,
             levels: SharedLevels::new(),
-            visualizer_started: Instant::now(),
             status: None,
             artworks: ArtworkStore::default(),
             splash: true,
@@ -478,6 +476,10 @@ impl App {
             KeyCode::Char('S') => self.save_favorites(),
             KeyCode::Char('w' | 'W') => self.world_expanded = true,
             KeyCode::Char('v') => self.visualizer = !self.visualizer,
+            KeyCode::Char('V') => {
+                self.mode = self.mode.next();
+                self.visualizer = true;
+            }
             KeyCode::Char('p' | ' ') => self.toggle_play_or_play_selected(),
             KeyCode::Char('s') => self.stop(),
             KeyCode::Char('+' | '=') => self.volume_up(),
@@ -701,9 +703,9 @@ impl App {
         self.now_playing = Some(station.clone());
         self.playback = PlaybackState::Connecting;
         self.status = None;
-        self.levels.reset();
+        self.levels = SharedLevels::new();
         self.visualizer = true;
-        self.visualizer_started = Instant::now();
+        self.spectrum.reset();
         self.history_store.record(&station);
         self.engine.play(station, self.levels.clone());
     }
@@ -735,7 +737,7 @@ impl App {
         self.now_playing = None;
         self.playback = PlaybackState::Stopped;
         self.levels.reset();
-        self.visualizer_started = Instant::now();
+        self.spectrum.reset();
     }
 
     /// Incrementa il volume.
@@ -772,8 +774,7 @@ impl App {
                     if state == PlaybackState::Stopped {
                         self.now_playing = None;
                         self.levels.reset();
-                        self.visualizer_started = Instant::now();
-                        self.freq_bands = vec![0.0; 64]; // Reset bands
+                        self.spectrum.reset();
                     }
                 }
                 Msg::PlaybackError(message) => {
@@ -786,6 +787,10 @@ impl App {
             }
         }
 
+        self.spectrum.tick(
+            &self.levels,
+            self.visualizer && self.playback == PlaybackState::Playing,
+        );
         // Avvia man mano i download di artwork mancanti (al più MAX_IN_FLIGHT
         // in volo): i risultati arrivano sul canale e vengono processati sopra.
         self.artworks.request_missing(&self.stations, &self.msg_tx);
