@@ -2,8 +2,8 @@
 
 A terminal UI (TUI) for listening to internet radio. Searches stations via
 [Radio Browser](https://radio-browser.info), plays them with rodio
-(MP3, AAC, OGG/Vorbis, FLAC, WAV), and shows the volume level in real time
-(dBFS meter + level history as a sparkline). Current version: **1.5.0**.
+(MP3, AAC, OGG/Vorbis, FLAC, WAV), and displays a real-time signal meter
+and [five audio visualizers](#audio-visualizer).
 
 It is fully usable with the keyboard **and the mouse** (click to focus/search or
 to select and play a station, scroll wheel to navigate), ships with an animated
@@ -92,7 +92,8 @@ cargo run --release
 | `w` | world map (small panel + `w`/`Esc` for enlarged popup) |
 | `r` | repeat the last search |
 | `m` | open/close the command menu |
-| `v` | toggle the audio visualizer |
+| `v` | hide or restore the current visualizer |
+| `V` (`Shift` + `v`) | switch to the next [visualizer style](#audio-visualizer) and show the panel |
 | `q` or `Ctrl-C` | quit |
 
 Mouse support is enabled automatically:
@@ -115,6 +116,35 @@ if you have no favorites yet the results panel stays empty.
 If the favorites list is empty, saving is refused to prevent overwriting an
 existing file with an empty list. This avoids accidental data loss when
 updating the app.
+
+## Audio visualizer
+
+Select a station and press `Enter` to start playback. **Neon Spectrum** opens
+automatically on first play. With the station list focused, press **`V`**
+(`Shift` + `v`) to cycle through these styles in order:
+
+| Style | What you'll see |
+|---|---|
+| **Neon Spectrum** | Blue-to-red bars with white peak markers and a faint reflection below the baseline |
+| **Mirror Spectrum** | Blue and magenta bars mirrored across a line that pulses with the bass |
+| **Reactor Core** | A rotating ring of 64 rays around a bass-responsive core |
+| **Aurora Waves** | Three overlapping waves driven by bass (cyan), mids (pink) and treble (gold) |
+| **Retro LED Analyzer** | Segmented green, amber and red bars with a decibel scale |
+
+After Retro LED Analyzer, `V` returns to Neon Spectrum. Press **`v`** to hide
+or restore the panel without changing styles. Starting another station reopens
+the panel with your chosen style. Restarting MyRadio resets it to Neon Spectrum.
+
+**Reading the display.** The bars run from bass on the left to treble on the
+right. They rise quickly and fall gradually. White markers hold each peak
+for 500 ms. MyRadio uses a 4,096-sample FFT to analyze the decoded audio
+across 64 logarithmic bands from 20 Hz to 20 kHz, limited by the stream's
+sample rate.
+
+**Terminal tips.** Use a true-color terminal and a font with Unicode block
+and Braille characters. Enlarge the window to see more bars, frequency
+labels, reflections and the signal meter. If `V` appears in a search field,
+press `Esc` to return to the station list first.
 
 ## History
 
@@ -174,6 +204,8 @@ recorded.
 - `src/audio.rs` — rodio engine on a dedicated thread, interruptible/rewindable
   network reader, `LevelSource` for real-time level sampling
 - `src/levels.rs` — shared dBFS↔percentage levels
+- `src/spectrum.rs` — FFT analysis, smoothing and peak tracking
+- `src/visualizer.rs` — five terminal spectrum displays
 - `src/artwork.rs` — async favicon download, disk + memory cache, and
   half-block rendering of station artwork (works in any terminal)
 - `src/world.rs` — country centroid table and `station_coords` for the map
@@ -182,7 +214,7 @@ recorded.
 - `src/favorites.rs` — favorites persistence (JSON in the user data directory)
 - `src/history.rs` — listen history persistence (last 20 stations played)
 - `src/ui.rs` — ratatui rendering (header, search + filters, results, station info, spherical
-  globe via `Canvas`/`Circle`/`Points`, audio meter/history, status bar, help, animated
+  globe via `Canvas`/`Circle`/`Points`, audio meter and spectrum, status bar, help, animated
   startup splash)
 - `src/main.rs` — entry point and logging setup
 

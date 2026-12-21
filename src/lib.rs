@@ -13,7 +13,9 @@ pub mod globe;
 pub mod history;
 pub mod levels;
 pub mod radio;
+mod spectrum;
 pub mod ui;
+pub mod visualizer;
 pub mod world;
 
 pub use audio::{EngineHandle, PlaybackState};

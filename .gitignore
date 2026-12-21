@@ -28,6 +28,8 @@ oc.sh
 # Editor and IDE settings
 .vscode/
 .idea/
+cache/
+esempi/
 
 # OS files
 .DS_Store

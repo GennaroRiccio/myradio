@@ -1,6 +1,6 @@
 [package]
 name = "myradio"
-version = "1.6.6"
+version = "1.7.0"
 edition = "2024"
 description = "TUI per ascoltare radio in streaming via Radio Browser API"
 license = "MIT"
@@ -11,6 +11,7 @@ rust-version = "1.85"
 reqwest = { version = "0.13.5", default-features = true, features = ["blocking", "json", "query", "gzip"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "ico", "gif", "bmp"] }
 ratatui = "0.30.2"
+rustfft = "6.4"
 crossterm = "0.29"
 rodio = { version = "0.23.0", default-features = false, features = ["playback", "symphonia-all"] }
 anyhow = "1"

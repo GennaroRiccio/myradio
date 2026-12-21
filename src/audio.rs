@@ -518,6 +518,11 @@ impl Drop for InterruptibleReader {
 
 /// Sorgente rodio che campiona l'ampiezza del segnale e aggiorna i livelli condivisi.
 pub struct LevelSource<S: Source> {
+    ring: Box<[f32; crate::levels::WINDOW]>,
+    pos: usize,
+    mono: f32,
+    channels: u64,
+    rate: u32,
     inner: S,
     levels: SharedLevels,
     sum_sq: f64,
@@ -530,13 +535,20 @@ impl<S: Source> LevelSource<S> {
     /// level updates (~40 times per second).
     #[must_use]
     pub fn new(inner: S, levels: SharedLevels) -> Self {
-        let window = u64::from(inner.sample_rate().get()) / 40;
+        let rate = inner.sample_rate().get();
+        let channels = u64::from(inner.channels().get());
+        let window = (u64::from(rate) / 40).max(1) * channels;
         Self {
+            ring: Box::new([0.; crate::levels::WINDOW]),
+            pos: 0,
+            mono: 0.,
+            channels,
+            rate,
             inner,
             levels,
             sum_sq: 0.0,
             count: 0,
-            window: window.max(1),
+            window,
         }
     }
 }
@@ -549,10 +561,16 @@ impl<S: Source> Iterator for LevelSource<S> {
         let value = f64::from(sample);
         self.sum_sq += value * value;
         self.count += 1;
+        self.mono += sample;
+        if self.count % self.channels == 0 {
+            self.ring[self.pos] = self.mono / self.channels as f32;
+            self.pos = (self.pos + 1) % self.ring.len();
+            self.mono = 0.;
+        }
         if self.count >= self.window {
             let rms = (self.sum_sq / self.count as f64).sqrt();
             let db = (20.0 * rms.log10()).clamp(-120.0, 0.0);
-            self.levels.push_db(db);
+            self.levels.publish(db, &self.ring, self.pos, self.rate);
             self.sum_sq = 0.0;
             self.count = 0;
         }

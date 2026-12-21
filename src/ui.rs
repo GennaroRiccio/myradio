@@ -13,11 +13,12 @@ use ratatui::widgets::{
 use crate::app::{App, Focus, SortDir, SortKey};
 use crate::audio::PlaybackState;
 use crate::radio::Station;
+use crate::visualizer;
 use crate::world;
 use ratatui::widgets::canvas::Canvas;
 
 /// Height of the audio visualizer section.
-const VISUALIZER_HEIGHT: u16 = 12;
+const VISUALIZER_HEIGHT: u16 = 20;
 
 /// Maximum height of the artwork in the station panel.
 const MAX_ART_HEIGHT: usize = 8;
@@ -63,15 +64,19 @@ pub fn render(frame: &mut Frame<'_>, app: &mut App) {
 
     let area = frame.area();
     let viz_height = if app.visualizer && app.playback.is_active() {
-        VISUALIZER_HEIGHT
+        area.height.saturating_sub(22).clamp(5, VISUALIZER_HEIGHT)
     } else {
         0
     };
 
     let chunks = Layout::vertical([
         Constraint::Length(3),
-        Constraint::Length(10),
-        Constraint::Min(8),
+        Constraint::Length(if viz_height > 0 {
+            area.height.saturating_sub(16).clamp(8, 10)
+        } else {
+            10
+        }),
+        Constraint::Min(4),
         Constraint::Length(viz_height),
         Constraint::Length(3),
         Constraint::Length(1),
@@ -124,6 +129,7 @@ const MENU_COLUMNS: &[MenuColumn] = &[
             ("s", "stop"),
             ("+/-", "volume"),
             ("v", "visualizer"),
+            ("V", "next style"),
         ],
     },
     MenuColumn {
@@ -798,17 +804,13 @@ fn art_height_for(inner_height: usize) -> usize {
 }
 
 fn render_visualizer(frame: &mut Frame<'_>, area: Rect, app: &App) {
-    let chunks = Layout::vertical([Constraint::Length(3), Constraint::Min(3)]).split(area);
-
-    let (current, history) = app.levels.snapshot();
-    render_meter(frame, chunks[0], current);
-    render_history(
-        frame,
-        chunks[1],
-        &history,
-        app.visualizer_started.elapsed(),
-        app.playback,
-    );
+    let meter = if area.height >= 12 { 3 } else { 0 };
+    let [top, panel] =
+        Layout::vertical([Constraint::Length(meter), Constraint::Min(0)]).areas(area);
+    if meter > 0 {
+        render_meter(frame, top, app.levels.current());
+    }
+    visualizer::draw(frame, panel, app.mode, &app.spectrum);
 }
 
 /// Color for a level percentage (0..100): a blue→cyan→green→yellow→red
@@ -847,121 +849,6 @@ fn render_meter(frame: &mut Frame<'_>, area: Rect, pcent: f64) {
     let line = Line::from(vec![Span::raw(label), Span::styled(bar, color)]);
 
     frame.render_widget(Paragraph::new(line).block(block), area);
-}
-
-fn render_history(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    history: &[u64],
-    elapsed: Duration,
-    playback: PlaybackState,
-) {
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .title(" Record level ");
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
-
-    let height = usize::from(inner.height);
-    let width = usize::from(inner.width);
-    if height == 0 || width == 0 {
-        return;
-    }
-
-    // Discrete bars: each bar is 2 cells wide with a 1-cell gap, so adjacent
-    // bars stay visually separated. Each terminal row holds two half-block
-    // pixels, giving bars 2*height discrete levels. Bars are drawn bottom-up;
-    // the topmost cell of each bar (the peak) is always red and bold, the rest
-    // is colored by the sample level.
-    let bar_width = 2usize;
-    let bar_gap = 1usize;
-    let step = bar_width + bar_gap;
-    let bars = width / step;
-    if bars == 0 {
-        return;
-    }
-    let start = history.len().saturating_sub(bars);
-
-    let pixel_h = height * 2;
-
-    // A slow, low-frequency ASCII highlight travels along the bottom row.
-    // It is intentionally independent of the sampled bars and uses elapsed
-    // playback time so it pauses/restarts with playback state.
-    let travel_width = width.max(1);
-    let phase = elapsed.as_millis() / 180;
-    let highlight = if matches!(playback, PlaybackState::Playing) {
-        (phase as usize * 2) % (travel_width * 2)
-    } else {
-        0
-    };
-    let highlight_col = if highlight < travel_width {
-        highlight
-    } else {
-        travel_width.saturating_sub((highlight - travel_width) + 1)
-    };
-
-    let mut lines = Vec::with_capacity(height);
-    for r in 0..height {
-        let upper = pixel_h - 2 * r;
-        let lower = upper - 1;
-        let mut spans = Vec::with_capacity(width);
-        for b in 0..bars {
-            let value = history.get(start + b).copied().unwrap_or(0);
-            let pixels = (value * u64::try_from(pixel_h).unwrap_or(0) / 100) as usize;
-            let is_peak = pixels == upper || pixels == lower;
-            let ch = if pixels >= upper {
-                '█'
-            } else if pixels == lower {
-                '▄'
-            } else {
-                ' '
-            };
-            let color = level_color(value);
-            let style = if is_peak {
-                Style::new()
-                    .fg(Color::Rgb(255, 90, 90))
-                    .add_modifier(Modifier::BOLD)
-            } else {
-                Style::new().fg(color)
-            };
-            for _ in 0..bar_width {
-                spans.push(Span::styled(ch.to_string(), style));
-            }
-            for _ in 0..bar_gap {
-                spans.push(Span::raw(" "));
-            }
-        }
-
-        if r + 1 == height {
-            let wave = ['~', '≈', '-', '≈', '~'];
-            let start_col = highlight_col.saturating_sub(wave.len() / 2);
-            let mut bottom = vec![' '; width];
-            for (offset, ch) in wave.iter().enumerate() {
-                let col = start_col + offset;
-                if col < width {
-                    bottom[col] = *ch;
-                }
-            }
-            let bottom_spans = bottom
-                .iter()
-                .map(|ch| {
-                    if *ch == ' ' {
-                        Span::raw(" ")
-                    } else {
-                        Span::styled(
-                            ch.to_string(),
-                            Style::new().fg(Color::Cyan).add_modifier(Modifier::BOLD),
-                        )
-                    }
-                })
-                .collect::<Vec<_>>();
-            lines.push(Line::from(bottom_spans));
-        } else {
-            lines.push(Line::from(spans));
-        }
-    }
-    frame.render_widget(Paragraph::new(Text::from(lines)), inner);
 }
 
 fn render_status(frame: &mut Frame<'_>, area: Rect, app: &App) {
@@ -1008,7 +895,7 @@ fn render_status(frame: &mut Frame<'_>, area: Rect, app: &App) {
 
 fn render_help(frame: &mut Frame<'_>, area: Rect) {
     let text = Line::from(Span::styled(
-        " m: menu · S: save · w: world · h: history · o: filters · PgUp/PgDn: page · q: quit",
+        " m: menu · v: visualizer · V: style · S: save · w: world · h: history · o: filters · PgUp/PgDn: page · q: quit",
         Style::new().dim(),
     ));
     frame.render_widget(Paragraph::new(text), area);
@@ -1052,6 +939,46 @@ mod tests {
     fn renders_without_breaking() {
         let output = render_once(&mut test_app());
         assert!(output.contains("myradio"));
+    }
+
+    #[test]
+    fn visualizer_keys_cycle_all_styles_and_preserve_editing() {
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let mut app = test_app();
+        app.playback = crate::audio::PlaybackState::Playing;
+        app.focus = crate::app::Focus::Results;
+        let next = KeyEvent::new(KeyCode::Char('V'), KeyModifiers::SHIFT);
+        let toggle = KeyEvent::new(KeyCode::Char('v'), KeyModifiers::NONE);
+        app.spectrum.bars.fill(0.65);
+        for title in [
+            "Neon Spectrum",
+            "Mirror Spectrum",
+            "Reactor Core",
+            "Aurora Waves",
+            "Retro LED Analyzer",
+        ] {
+            assert!(render_once(&mut app).contains(title));
+            let mut small = Terminal::new(TestBackend::new(80, 24)).unwrap();
+            small.draw(|frame| render(frame, &mut app)).unwrap();
+            let text: String = small
+                .backend()
+                .buffer()
+                .content()
+                .iter()
+                .map(ratatui::buffer::Cell::symbol)
+                .collect();
+            assert!(text.contains(title));
+            app.handle_input(next);
+        }
+        assert!(render_once(&mut app).contains("Neon Spectrum"));
+        app.handle_input(toggle);
+        assert!(!render_once(&mut app).contains("Neon Spectrum"));
+        app.handle_input(next);
+        assert!(render_once(&mut app).contains("Mirror Spectrum"));
+        app.focus = crate::app::Focus::Query;
+        app.handle_input(next);
+        assert!(app.query.ends_with('V'));
+        assert!(render_once(&mut app).contains("Mirror Spectrum"));
     }
 
     #[test]
