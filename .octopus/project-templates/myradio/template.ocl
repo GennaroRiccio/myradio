@@ -1,8 +1,0 @@
-name = "MyRadio"
-description = ""
-lifecycle = "default"
-
-icon {
-    color = "#757575"
-    id = "layer-group"
-}
