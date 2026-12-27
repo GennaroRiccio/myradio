@@ -557,6 +557,15 @@ fn render_results(frame: &mut Frame<'_>, area: Rect, app: &mut App) {
         format!(" Favorites ({}) ", app.stations.len())
     } else if app.showing_history {
         format!(" History ({}) ", app.stations.len())
+    } else if app.showing_folder {
+        let folder_name = app
+            .current_folder
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .map_or_else(|| "Folder".to_string(), |n| n.to_string_lossy().to_string());
+        format!(" 📁 {folder_name} ({}) ", app.stations.len())
+    } else if app.showing_local {
+        format!(" Local Files ({}) ", app.stations.len())
     } else if app.stations.is_empty() {
         " Results (0) ".to_string()
     } else {
@@ -578,6 +587,10 @@ fn render_results(frame: &mut Frame<'_>, area: Rect, app: &mut App) {
             "No favorites. Press f on a station to add it."
         } else if app.showing_history {
             "No history. Play a station to start recording."
+        } else if app.showing_folder {
+            "No audio files found in this folder."
+        } else if app.showing_local {
+            "No local files. Press L to open an audio file."
         } else {
             "No stations. Enter a name in the search and press Enter."
         };
@@ -895,7 +908,7 @@ fn render_status(frame: &mut Frame<'_>, area: Rect, app: &App) {
 
 fn render_help(frame: &mut Frame<'_>, area: Rect) {
     let text = Line::from(Span::styled(
-        " m: menu · v: visualizer · V: style · S: save · w: world · h: history · o: filters · PgUp/PgDn: page · q: quit",
+        " m: menu · v: visualizer · V: style · S: save · w: world · h: history · L: local file · l: folder · o: filters · PgUp/PgDn: page · q: quit",
         Style::new().dim(),
     ));
     frame.render_widget(Paragraph::new(text), area);

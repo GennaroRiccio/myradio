@@ -1,6 +1,6 @@
 [package]
 name = "myradio"
-version = "1.7.0"
+version = "1.8.0"
 edition = "2024"
 description = "TUI per ascoltare radio in streaming via Radio Browser API"
 license = "MIT"
@@ -14,6 +14,9 @@ ratatui = "0.30.2"
 rustfft = "6.4"
 crossterm = "0.29"
 rodio = { version = "0.23.0", default-features = false, features = ["playback", "symphonia-all"] }
+rfd = "0.18"
+lofty = "0.26"
+walkdir = "2.5"
 anyhow = "1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }

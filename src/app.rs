@@ -13,8 +13,10 @@ use crate::artwork::ArtworkStore;
 use crate::audio::{DEFAULT_VOLUME, EngineHandle, PlaybackState};
 use crate::error::AppError;
 use crate::favorites::FavoritesStore;
+use crate::folder_store::FolderStore;
 use crate::history::HistoryStore;
 use crate::levels::SharedLevels;
+use crate::local_store::LocalStore;
 use crate::radio::{RadioBrowserProvider, SEARCH_LIMIT, SearchFilters, Station, StationProvider};
 
 /// Async messages sent to the main loop from worker threads.
@@ -126,6 +128,12 @@ pub struct App {
     pub showing_favorites: bool,
     /// `true` if the table shows listen history instead of results.
     pub showing_history: bool,
+    /// `true` if the table shows local files instead of results.
+    pub showing_local: bool,
+    /// `true` if the table shows a music folder's contents.
+    pub showing_folder: bool,
+    /// Currently loaded music folder path.
+    pub current_folder: Option<std::path::PathBuf>,
     /// `true` while the command menu is open.
     pub menu_open: bool,
     /// Index of the selected station.
@@ -145,6 +153,12 @@ pub struct App {
     store: FavoritesStore,
     /// Persistence of listen history on disk.
     history_store: HistoryStore,
+    /// Persistence of recent local files on disk.
+    local_store: LocalStore,
+    /// Persistence of saved music folders on disk.
+    folder_store: FolderStore,
+    /// List of saved music folders.
+    pub saved_folders: Vec<std::path::PathBuf>,
     /// Listen history entries (most recent first).
     pub history: Vec<crate::history::HistoryEntry>,
 
@@ -207,6 +221,9 @@ impl App {
             menu_open: false,
             store: FavoritesStore::new(),
             history_store: HistoryStore::new(),
+            local_store: LocalStore::new(),
+            folder_store: FolderStore::new(),
+            saved_folders: Vec::new(),
             history: Vec::new(),
             selected: 0,
             loading: false,
@@ -214,6 +231,9 @@ impl App {
             sort_key: None,
             sort_dir: SortDir::Asc,
             search_offset: 0,
+            showing_local: false,
+            showing_folder: false,
+            current_folder: None,
             now_playing: None,
             playback: PlaybackState::Stopped,
             volume: DEFAULT_VOLUME,
@@ -281,6 +301,11 @@ impl App {
         }
     }
 
+    /// Carica le cartelle salvate dal disco.
+    pub fn load_folders(&mut self) {
+        self.saved_folders = self.folder_store.load();
+    }
+
     /// Mostra la lista dei preferiti nella tabella dei risultati.
     pub fn show_favorites(&mut self) {
         self.showing_favorites = true;
@@ -324,6 +349,91 @@ impl App {
         } else {
             self.show_history();
         }
+    }
+
+    /// Mostra la lista dei file locali recenti nella tabella dei risultati.
+    pub fn show_local(&mut self) {
+        self.showing_local = true;
+        self.showing_favorites = false;
+        self.showing_history = false;
+        self.loading = false;
+        self.stations = self.local_store.load();
+        self.selected = self.selected.min(self.stations.len().saturating_sub(1));
+        self.apply_sort();
+    }
+
+    /// Alterna la tabella tra file locali e ultimi risultati di ricerca.
+    pub fn toggle_local_view(&mut self) {
+        if self.showing_local {
+            self.showing_local = false;
+            self.stations = self.search_results.clone();
+            self.selected = self.selected.min(self.stations.len().saturating_sub(1));
+            self.apply_sort();
+        } else {
+            self.show_local();
+        }
+    }
+
+    /// Mostra il contenuto di una cartella musicale.
+    pub fn show_folder(&mut self, path: std::path::PathBuf) {
+        self.showing_folder = true;
+        self.showing_local = false;
+        self.showing_favorites = false;
+        self.showing_history = false;
+        self.loading = false;
+        self.stations = Self::scan_folder(&path);
+        self.current_folder = Some(path);
+        self.selected = self.selected.min(self.stations.len().saturating_sub(1));
+        self.apply_sort();
+    }
+
+    /// Alterna la visualizzazione della cartella corrente.
+    pub fn toggle_folder_view(&mut self) {
+        if self.showing_folder {
+            self.showing_folder = false;
+            self.current_folder = None;
+            self.stations = self.search_results.clone();
+            self.selected = self.selected.min(self.stations.len().saturating_sub(1));
+            self.apply_sort();
+        } else if let Some(ref path) = self.current_folder {
+            self.show_folder(path.clone());
+        }
+    }
+
+    /// Apre un dialog per selezionare una cartella musicale.
+    pub fn open_folder_dialog(&mut self) {
+        use rfd::FileDialog;
+
+        let folder = FileDialog::new()
+            .set_title("Select music folder")
+            .pick_folder();
+
+        if let Some(path) = folder {
+            self.folder_store.add(&path);
+            self.saved_folders = self.folder_store.load();
+            self.show_folder(path);
+        }
+    }
+
+    /// Scansiona una cartella ricorsivamente per file audio supportati.
+    fn scan_folder(path: &std::path::Path) -> Vec<Station> {
+        use walkdir::WalkDir;
+
+        const SUPPORTED_EXTS: &[&str] = &["mp3", "flac", "ogg", "wav", "m4a", "aac", "opus"];
+
+        WalkDir::new(path)
+            .into_iter()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_type().is_file())
+            .filter_map(|entry| {
+                let path = entry.path();
+                path.extension()
+                    .and_then(|ext| ext.to_str())
+                    .map(str::to_ascii_lowercase)
+                    .filter(|ext| SUPPORTED_EXTS.contains(&ext.as_str()))
+                    .and_then(|_| Self::create_station_from_file(path).ok())
+            })
+            .collect()
     }
 
     /// Costruisce i filtri di ricerca dai campi della UI.
@@ -467,6 +577,8 @@ impl App {
             KeyCode::Char('f') => self.toggle_favorite(),
             KeyCode::Char('F') => self.toggle_favorites_view(),
             KeyCode::Char('h') => self.toggle_history_view(),
+            KeyCode::Char('L') => self.open_local_file(),
+            KeyCode::Char('l') => self.open_folder_dialog(),
             KeyCode::Char('n') => self.toggle_sort(SortKey::Name),
             KeyCode::Char('c') => self.toggle_sort(SortKey::Country),
             KeyCode::PageDown | KeyCode::Char('>') => self.next_page(),
@@ -707,7 +819,154 @@ impl App {
         self.visualizer = true;
         self.spectrum.reset();
         self.history_store.record(&station);
-        self.engine.play(station, self.levels.clone());
+
+        // Le stazioni locali hanno url_resolved che inizia con "file://":
+        // in quel caso usiamo il path diretto invece della connessione HTTP.
+        if let Some(path) = station.url_resolved.strip_prefix("file://") {
+            self.engine
+                .play_local(std::path::PathBuf::from(path), self.levels.clone());
+        } else {
+            self.engine.play(station, self.levels.clone());
+        }
+    }
+
+    /// Avvia la riproduzione di un file locale.
+    fn play_local(&mut self, path: std::path::PathBuf) {
+        // Estrae metadata dal file usando lofty
+        let station = match Self::create_station_from_file(&path) {
+            Ok(station) => station,
+            Err(e) => {
+                self.status = Some(format!("Errore lettura file: {e}"));
+                return;
+            }
+        };
+        self.now_playing = Some(station.clone());
+        self.playback = PlaybackState::Connecting;
+        self.status = None;
+        self.levels = SharedLevels::new();
+        self.visualizer = true;
+        self.spectrum.reset();
+        self.history_store.record(&station);
+        self.local_store.add(&station);
+        // Se stiamo mostrando i file locali, aggiorna la lista
+        if self.showing_local {
+            self.show_local();
+        }
+        self.engine.play_local(path, self.levels.clone());
+    }
+
+    /// Crea una Station da un file locale leggendo i metadata con lofty.
+    fn create_station_from_file(path: &std::path::Path) -> Result<Station, String> {
+        use lofty::file::{AudioFile, TaggedFileExt};
+        use lofty::probe::Probe;
+        use lofty::tag::Accessor;
+
+        let probe = Probe::open(path).map_err(|e| e.to_string())?;
+        let tagged_file = probe.read().map_err(|e| e.to_string())?;
+
+        // I tag sono opzionali: se non ci sono, useremo il nome file come titolo
+        let tag = tagged_file
+            .primary_tag()
+            .or_else(|| tagged_file.first_tag());
+
+        let properties = tagged_file.properties();
+        let bitrate = properties.audio_bitrate().map(|b| b / 1000);
+        let codec = Self::detect_codec_from_path(path);
+
+        // Titolo: tag title > filename > "Unknown"
+        let name = tag
+            .as_ref()
+            .and_then(|t| t.title())
+            .filter(|s| !s.is_empty())
+            .map_or_else(
+                || {
+                    path.file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("Unknown")
+                        .to_string()
+                },
+                |s| s.to_string(),
+            );
+
+        // Artist/album: solo se presenti nei tag
+        let artist = tag
+            .as_ref()
+            .and_then(|t| t.artist())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string());
+
+        let album = tag
+            .as_ref()
+            .and_then(|t| t.album())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string());
+
+        // Genera un ID univoco basato sul path
+        let id = format!("local-{}", path.display());
+
+        let url_resolved = format!("file://{}", path.display());
+
+        Ok(Station {
+            id,
+            name,
+            url_resolved: url_resolved.clone(),
+            url: url_resolved,
+            favicon: String::new(),
+            homepage: String::new(),
+            country: "Local".to_string(),
+            countrycode: "XX".to_string(),
+            geo_lat: None,
+            geo_long: None,
+            state: String::new(),
+            language: "local".to_string(),
+            codec,
+            bitrate: bitrate.unwrap_or(0),
+            tags: vec![
+                "local".to_string(),
+                artist.clone().unwrap_or_default(),
+                album.clone().unwrap_or_default(),
+            ]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect(),
+            votes: 0,
+            hls: false,
+        })
+    }
+
+    /// Rileva il codec dall'estensione del file.
+    fn detect_codec_from_path(path: &std::path::Path) -> String {
+        path.extension()
+            .and_then(|ext| ext.to_str())
+            .map_or("Unknown".to_string(), |ext| {
+                match ext.to_ascii_lowercase().as_str() {
+                    "mp3" => "MP3",
+                    "flac" => "FLAC",
+                    "ogg" => "OGG Vorbis",
+                    "wav" => "WAV",
+                    "m4a" | "aac" => "AAC",
+                    "opus" => "Opus",
+                    _ => "Unknown",
+                }
+                .to_string()
+            })
+    }
+
+    /// Apre un file dialog per selezionare un file audio locale.
+    fn open_local_file(&mut self) {
+        use rfd::FileDialog;
+
+        let file = FileDialog::new()
+            .add_filter(
+                "Audio Files",
+                &["mp3", "flac", "ogg", "wav", "m4a", "aac", "opus"],
+            )
+            .set_title("Select audio file")
+            .pick_file();
+
+        if let Some(path) = file {
+            self.play_local(path);
+        }
     }
 
     /// Alterna riproduzione/pausa, o avvia la stazione selezionata se ferma.

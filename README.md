@@ -1,9 +1,10 @@
 # 📻 MyRadio
 
-A terminal UI (TUI) for listening to internet radio. Searches stations via
-[Radio Browser](https://radio-browser.info), plays them with rodio
-(MP3, AAC, OGG/Vorbis, FLAC, WAV), and displays a real-time signal meter
-and [five audio visualizers](#audio-visualizer).
+A terminal UI (TUI) for listening to internet radio and local audio files.
+Searches stations via [Radio Browser](https://radio-browser.info), plays them
+with rodio (MP3, AAC, OGG/Vorbis, FLAC, WAV, Opus), and displays a real-time
+signal meter and [five audio visualizers](#audio-visualizer). Also plays local
+files (MP3, FLAC, OGG, WAV, M4A, AAC, Opus) with full metadata support.
 
 It is fully usable with the keyboard **and the mouse** (click to focus/search or
 to select and play a station, scroll wheel to navigate), ships with an animated
@@ -85,6 +86,8 @@ cargo run --release
 | `f` | add/remove the selected station as favorite |
 | `F` | show the favorites list |
 | `h` | show the listen history |
+| `L` | open a local audio file (MP3, FLAC, OGG, WAV, M4A, AAC, Opus) |
+| `l` | open a folder and browse all audio files in it recursively |
 | `n` | sort results by name (press again to reverse) |
 | `c` | sort results by country (press again to reverse) |
 | `S` | save favorites to disk |
@@ -153,6 +156,31 @@ recent at the top. History is recorded automatically every time you start
 playing a station. Press `Enter` to replay a station from history. History
 is persisted in `history.json` in the same data directory as favorites.
 
+## Local Files
+
+Press `L` to open a native file dialog and select an audio file from your
+filesystem. Press `l` to open a folder: MyRadio scans it recursively and
+lists all audio files it finds. Supported formats: **MP3, FLAC, OGG/Vorbis,
+WAV, M4A, AAC, Opus**.
+
+The file or folder is played using the same audio engine and visualizer as
+internet radio streams.
+
+The selected file appears in the **Local Files** tab (shown automatically when
+you open a file or folder). You can also press `l`/`L` again to switch back
+to the results list.
+Local files and folders are integrated with:
+
+- **History** — recorded automatically like internet stations
+- **Favorites** — press `f` to add/remove from favorites
+- **Visualizer** — all five visualizer styles work with local playback
+- **Recent files** — up to 50 recent local files are remembered in `local.json`
+  in the same data directory as favorites and history
+
+Metadata (title, artist, album, duration, bitrate) is read from the file's tags
+using [lofty](https://crates.io/crates/lofty). If tags are missing, the filename
+is used as the title.
+
 ## Advanced Filters
 
 Press `o` to focus the advanced filter fields in the search panel:
@@ -186,9 +214,16 @@ to close.
 
 Favorites are stored as JSON in the user data directory:
 
-- **Linux**: `$XDG_DATA_HOME/myradio/favorites.json` (`~/.local/share/myradio/…` by default)
-- **macOS**: `~/Library/Application Support/myradio/favorites.json`
-- **Windows**: `%APPDATA%\myradio\favorites.json`
+- **Linux**: `$XDG_DATA_HOME/myradio/` (`~/.local/share/myradio/` by default)
+- **macOS**: `~/Library/Application Support/myradio/`
+- **Windows**: `%APPDATA%\myradio\`
+
+| File | Contents |
+|---|---|
+| `favorites.json` | Saved favorite stations |
+| `history.json` | Last 20 played stations |
+| `local.json` | Last 50 local files played |
+| `folders.json` | Saved music folder paths |
 
 A missing or corrupted file is ignored and treated as an empty list.
 
@@ -211,8 +246,11 @@ recorded.
 - `src/world.rs` — country centroid table and `station_coords` for the map
 - `src/globe.rs` — spherical orthographic projection, graticule and animated rotation
 - `src/app.rs` — state machine and input handling (keyboard + mouse)
+- `src/error.rs` — domain error types (`AppError`) used across the codebase
 - `src/favorites.rs` — favorites persistence (JSON in the user data directory)
 - `src/history.rs` — listen history persistence (last 20 stations played)
+- `src/local_store.rs` — recent local files persistence (`local.json`, last 50 entries)
+- `src/folder_store.rs` — saved music folders persistence (`folders.json` in the user data directory)
 - `src/ui.rs` — ratatui rendering (header, search + filters, results, station info, spherical
   globe via `Canvas`/`Circle`/`Points`, audio meter and spectrum, status bar, help, animated
   startup splash)

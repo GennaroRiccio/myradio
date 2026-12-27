@@ -9,7 +9,8 @@
 //! which updates a [`SharedLevels`] shared with the TUI.
 
 use std::collections::VecDeque;
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io::{self, BufReader, Read, Seek, SeekFrom};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -47,6 +48,13 @@ pub enum EngineCmd {
         /// Shared area to register levels.
         levels: SharedLevels,
     },
+    /// Start playing a local file, stopping the current one if any.
+    PlayLocal {
+        /// Filesystem path to the audio file.
+        path: std::path::PathBuf,
+        /// Shared area to register levels.
+        levels: SharedLevels,
+    },
     /// Stop current playback.
     Stop,
     /// Toggle pause/resume.
@@ -58,7 +66,7 @@ pub enum EngineCmd {
         /// Generation of the connection this result refers to.
         generation: u64,
         /// Decoder of the already connected and validated stream.
-        decoder: rodio::Decoder<InterruptibleReader>,
+        decoder: Box<dyn Source<Item = Sample> + Send>,
         /// Shared levels area with the TUI.
         levels: SharedLevels,
     },
@@ -109,6 +117,11 @@ impl EngineHandle {
             station: Box::new(station),
             levels,
         });
+    }
+
+    /// Avvia la riproduzione di un file audio locale.
+    pub fn play_local(&self, path: std::path::PathBuf, levels: SharedLevels) {
+        let _ = self.tx.send(EngineCmd::PlayLocal { path, levels });
     }
 
     /// Ferma la riproduzione corrente.
@@ -189,6 +202,17 @@ fn run_engine(
                 current_stop = Some(stop.clone());
                 spawn_connect(station.as_ref(), levels, stop, generation, cmd_tx.clone());
             }
+            Ok(EngineCmd::PlayLocal { path, levels }) => {
+                stop_source(&mut current_stop);
+                generation += 1;
+                player.clear();
+                player.set_volume(volume);
+                let _ = msg_tx.send(Msg::Playback(PlaybackState::Connecting));
+
+                let stop = Arc::new(AtomicBool::new(false));
+                current_stop = Some(stop.clone());
+                spawn_connect_local(path, levels, stop, generation, cmd_tx.clone());
+            }
             Ok(EngineCmd::Stop) => {
                 stop_source(&mut current_stop);
                 generation += 1;
@@ -258,7 +282,7 @@ fn spawn_connect(
         let cmd = match outcome {
             Ok(decoder) => EngineCmd::StreamReady {
                 generation,
-                decoder,
+                decoder: Box::new(decoder),
                 levels,
             },
             Err(error) => EngineCmd::StreamFailed {
@@ -268,6 +292,45 @@ fn spawn_connect(
         };
         let _ = cmd_tx.send(cmd);
     });
+}
+
+/// Avvia la lettura di un file locale su un thread di lavoro.
+fn spawn_connect_local(
+    path: PathBuf,
+    levels: SharedLevels,
+    stop: Arc<AtomicBool>,
+    generation: u64,
+    cmd_tx: Sender<EngineCmd>,
+) {
+    thread::spawn(move || {
+        let outcome = connect_local(&path, &stop);
+        let cmd = match outcome {
+            Ok(decoder) => EngineCmd::StreamReady {
+                generation,
+                decoder: Box::new(decoder),
+                levels,
+            },
+            Err(error) => EngineCmd::StreamFailed {
+                generation,
+                message: format!("formato audio non supportato o file non valido ({error})"),
+            },
+        };
+        let _ = cmd_tx.send(cmd);
+    });
+}
+
+/// Apre un file locale e costruisce il decoder rodio.
+fn connect_local(
+    path: &PathBuf,
+    stop: &Arc<AtomicBool>,
+) -> Result<rodio::Decoder<BufReader<std::fs::File>>, AppError> {
+    if stop.load(Ordering::Relaxed) {
+        return Err(AppError::Interrupted);
+    }
+    let file = std::fs::File::open(path).map_err(|e| AppError::Playback(e.to_string()))?;
+    let reader = BufReader::new(file);
+    let decoder = Decoder::new(reader).map_err(|e| AppError::Playback(e.to_string()))?;
+    Ok(decoder)
 }
 
 /// Connette lo stream HTTP e prova a costruire il decoder, senza toccare il player.
